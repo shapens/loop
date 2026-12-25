@@ -124,7 +124,7 @@ def run_colocated_grpo(
         return generate_batch
 
     def run_eval(step_idx: int, lora_req: Any | None) -> dict[str, Any]:
-        # Always evaluate held-out tasks with the hardened ground-truth grader so naive-grader
+        # Always score eval tasks with the hardened ground-truth grader so naive-grader
         # reward-hacking runs reveal the gap between inflated train reward and true accuracy.
         eval_trajs = run_episodes_batched(
             eval_pool,

@@ -14,7 +14,8 @@ FAMILIES: tuple[str, ...] = (
 
 
 def _split_offset(split: Split) -> int:
-    # Strictly disjoint seed namespaces for train vs held-out eval.
+    # Seeds are disjoint, but problems are not: the families only produce 50 distinct
+    # problems, so most eval tasks also appear in train. Do not treat eval as held-out.
     return 10_000 if split == "train" else 900_000
 
 

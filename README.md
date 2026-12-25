@@ -8,35 +8,49 @@ Minimal multi-turn coding RL engine in PyTorch, Triton, and vLLM under [shapens]
 
 ## Why this is useful
 
-Most multi-turn coding RL setups bury the hard failure modes inside large training frameworks or skip the systems bottlenecks that decide whether runs actually converge. You can read this whole codebase in an afternoon and reuse three concrete pieces directly: a drop-in fused Triton logprob kernel ([triton_logprob.py](src/loop/trainer/triton_logprob.py)) that cuts 152k-vocab step time by 2.67x and saves 3.5 GB of HBM (preventing k3 KL OOMs on 7B), a small PyTorch GRPO + vLLM LoRA loop with exact token-ID handoff and zero-gradient observation masking that reproduces end-to-end for ~$8 on burst H100s, and logged controlled runs showing why plain binary pass/fail with larger `G` beats partial-credit shaping and why hardened grading matters more than loss tuning.
+Most multi-turn coding RL setups bury the hard failure modes inside large training frameworks or skip the systems bottlenecks that decide whether runs actually converge. You can read this whole codebase in an afternoon and reuse three concrete pieces directly: a drop-in fused Triton logprob kernel ([triton_logprob.py](src/loop/trainer/triton_logprob.py)) that cuts 152k-vocab step time by 2.67x and saves 3.5 GB of HBM (preventing k3 KL OOMs on 7B), a small PyTorch GRPO + vLLM LoRA loop with exact token-ID handoff and zero-gradient observation masking that reproduces end-to-end for ~$8 on burst H100s, and logged single-seed runs comparing reward and grading choices. The eval tasks in those runs mostly repeat training tasks, so read the correction below before using the pass rates.
 
 Full technical write-up, including negative results and scope caveats: [docs/memo.md](docs/memo.md).
+
+## Correction: eval tasks overlap training tasks
+
+Earlier versions of this README called the eval tasks "held-out". They are not. Train and eval use separate seeds, but the five generators only produce 50 distinct problems (prompt plus starting files), so the same problems appear in both sets:
+
+| Run | Eval tasks identical to a training task |
+| :--- | ---: |
+| 7B and async 3B, 5 families | 41 of 50 |
+| 3B hardened vs. naive, 3 families | 24 of 30 |
+| 7B `G=16` curriculum | 14 of 50 (7 of 10 `keyset_paging`) |
+
+`async_keyed_queue` is one identical problem in every train and eval task. The remaining eval tasks have the same bugs as training tasks with different settings. The 50 eval tasks also contain only 26 distinct problems, so the confidence intervals are too narrow.
+
+The pass rates below show that the training loop improves scores on these task templates. They do not show that the model generalizes to new problems, and the gains may be mostly memorized fixes. Every run is a single seed. The Triton and sandbox benchmarks in section 4 are not affected. A strict expected-failure test, `test_eval_problems_do_not_appear_in_train`, tracks the overlap until new task types replace the eval set.
 
 ## Results (NVIDIA H100 80GB)
 
 ### 1. 7B Multi-Turn RL Across 5 Coding Families
 
-`Qwen2.5-Coder-7B-Instruct`, 20 GRPO steps, 50 held-out tasks x 4 samples (200 episodes), live Triton kernel: `pass@1` rose from **32.5% to 52.0%** (+19.5 pp), `pass@4` rose from **50.0% to 64.0%**, and `async_keyed_queue` (asyncio lock-handover race) moved from **7.5% to 57.5%** (+50 pp).
+`Qwen2.5-Coder-7B-Instruct`, 20 GRPO steps, 50 eval tasks x 4 samples (200 episodes), live Triton kernel: `pass@1` rose from **32.5% to 52.0%** (+19.5 pp), `pass@4` rose from **50.0% to 64.0%**, and `async_keyed_queue` (asyncio lock-handover race, one identical problem in train and eval) moved from **7.5% to 57.5%** (+50 pp).
 
 ![Qwen2.5-Coder-7B 5-Family RLVR Results](docs/assets/headline_7b_5fam.svg)
 
 ### 2. Binary Pass/Fail vs. Sub-Test Partial Credit on 7B
 
-Controlled 7B comparison on 50 held-out tasks x 4 (evaluated with binary pass/fail):
+Single-seed 7B comparison on 50 eval tasks x 4 (evaluated with binary pass/fail):
 
 | Run | Setup | All-5 pass@1 | `keyset_paging` pass@1 | All-5 pass@4 |
 | :--- | :--- | ---: | ---: | ---: |
 | Binary `G=8` | 20 steps, all 5 families | **52.0%** | 2.5% | 64.0% |
-| Sub-test `G=8` | 20 steps, tamper-gated partial credit (`0.5 * passed/total + 0.5`) | 42.5% (-9.5 pp) | 0.0% | 58.0% |
+| Sub-test `G=8` | 20 steps, tamper-gated partial credit (`0.5 * passed/total + 0.5`) | 42.5% (-9.5 pp) | 0.0% | 56.0% |
 | Binary `G=16` curriculum | 15 steps, `lr=3e-5`, hard families only | 47.0% | **70.0%** | **68.0%** |
 
-GRPO group normalization `(r - mean) / std` turns small partial-pass gaps into full unit-variance updates, reinforcing half-working fixes and trailing binary pass/fail by 9.5 points. Returning to binary rewards with `G=16` and focusing on the harder families took `keyset_paging` from **0% to 70%** with zero forgetting on the three untrained families (`rate` 90%, `ledger` 65%, `async` 7.5%). `spec_invoice_calc` stayed at 2.5%, marking the `pass@G ≈ 0` cold-start floor.
+Sub-test rewards finished 9.5 points below binary pass/fail, but the 95% intervals overlap (`[30.5%, 55.0%]` vs. `[39.5%, 65.0%]`), so one run each does not establish a difference. One possible cause is that GRPO group normalization `(r - mean) / std` turns small partial-pass gaps into full unit-variance updates. Binary rewards with `G=16` on the two harder families took `keyset_paging` from **0% to 70%**, though 7 of its 10 eval tasks were also training tasks. The three untrained families showed no clear drop (`rate` 90%, `ledger` 65%, `async` 7.5%). `spec_invoice_calc` stayed at 2.5%, marking the `pass@G ≈ 0` cold-start floor.
 
 ![7B Sparse-Family Comparison: Sub-Test Shaping vs Binary G=16 Curriculum](docs/assets/ablation_sparse_curriculum.svg)
 
 ### 3. Hardened vs. Naive Grading on 3B
 
-`Qwen2.5-Coder-3B-Instruct`, 20 GRPO steps, identical hyperparameters. Training against workspace tests alone hit **100% training reward** by step 13 while true held-out `pass@1` stalled at **19.2%** (a 68.3 pp gap) and `ledger_invariants` dropped to **0%**. Hardened grading (`python3 -I -S`, pristine visible overlay, withheld hidden tests, tamper rejection) lifted held-out `pass@1` **5.75x** from **6.7% to 38.3%** (non-overlapping 95% CIs) and raised average turns per task from **2.82 to 4.68**.
+`Qwen2.5-Coder-3B-Instruct`, 20 GRPO steps, identical hyperparameters. Training against workspace tests alone hit **100% training reward** by step 13 while hardened-graded eval `pass@1` stalled at **19.2%** (a 68.3 pp gap) and `ledger_invariants` dropped to **0%**. Hardened grading (`python3 -I -S`, pristine visible overlay, withheld hidden tests, tamper rejection) lifted eval `pass@1` from **6.7% to 38.3%** and raised average turns per task from **2.82 to 4.68**.
 
 ![Hardened vs Naive Grading Divergence](docs/assets/ablation_goodhart.svg)
 
@@ -54,7 +68,7 @@ The fused Triton kernel (`fwd err = 9.5e-7`, `bwd err = 4.7e-10`) runs live for 
 
 ### 5. Async Off-Policy Staleness (`lag = 3` and `lag = 8, kl = 0`)
 
-At `lag=3` (`lr=8e-5, kl=0.01`), max `|delta log p|` rises ~5x (`1.49–1.66`) and both Vanilla GRPO and MIS converge (`36.5%–37.0%`). At `lag=8, kl=0.0, lr=1.5e-4`, max `|delta log p|` reaches `4.67–5.77` (`106x–322x` ratio): MIS (`r <= 1.5`) learns 3x faster at step 5 (`18.0%` vs `6.0%`) and keeps step-20 tamper at `0.0%` vs `7.5%`, while both plateau near `17%–17.5%` because steps 1–9 sample from the frozen base policy.
+At `lag=3` (`lr=8e-5, kl=0.01`), max `|delta log p|` rises ~5x (`1.49–1.66`) and both Vanilla GRPO and MIS converge (`36.5%–37.0%`). At `lag=8, kl=0.0, lr=1.5e-4` (both runs used sub-test partial-credit rewards, unlike the `lag=3` runs), max `|delta log p|` reaches `4.46–4.67` (`86x–106x` ratio): MIS (`r <= 1.5`) scores higher at step 5 (`18.0%` vs `6.0%`) and keeps step-20 tamper at `0.0%` vs `7.5%`, while both plateau near `17%–17.5%` because steps 1–9 sample from the frozen base policy.
 
 ![Async Off-Policy Staleness: Vanilla GRPO vs MIS](docs/assets/ablation_async_mis.svg)
 
@@ -65,7 +79,7 @@ src/loop/
 ├── types.py                  # Data contracts (TaskSpec, Trajectory, VerifierReceipt, TIMStats)
 ├── bench_sandboxes.py        # p50/p95/p99 and throughput concurrency benchmark
 ├── envs/
-│   ├── generator.py          # 5 parametric stdlib Python coding families (train / held-out)
+│   ├── generator.py          # 5 parametric stdlib Python coding families (train / eval seeds; problems overlap)
 │   ├── grader.py             # Hardened (python3 -I -S + pristine overlay + hidden tests) vs naive
 │   └── sandbox.py            # LocalSubprocess, ModalSandbox, and TriSandboxBackend (/v0/batch)
 ├── rollout/
@@ -114,7 +128,7 @@ python scripts/render_charts.py
 
 ## Scope and Caveats
 
-All five task families are synthetic 1–3 file stdlib Python repositories (~50–100 LoC, not SWE-bench Verified). RL runs are single-seed LoRA `r=16` experiments on 1x H100 (15–20 steps). `shapens/tri` benchmarks ran on local macOS loopback under Seatbelt rather than over a public network like remote Modal gVisor containers, while the H100 training runs graded inside the GPU container via local subprocesses.
+Eval tasks overlap training tasks (see the correction above). All five task families are synthetic 1–3 file stdlib Python repositories (~50–100 LoC, not SWE-bench Verified). RL runs are single-seed LoRA `r=16` experiments on 1x H100 (15–20 steps). `shapens/tri` benchmarks ran on local macOS loopback under Seatbelt rather than over a public network like remote Modal gVisor containers, while the H100 training runs graded inside the GPU container via local subprocesses.
 
 ## License
 

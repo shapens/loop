@@ -36,7 +36,7 @@ def bootstrap_pass_at_k(
     """Compute mean pass@k and deterministic percentile bootstrap CI across tasks.
 
     Args:
-        task_outcomes: list of (n_samples, c_passed) per held-out task.
+        task_outcomes: list of (n_samples, c_passed) per eval task.
     """
     if not task_outcomes:
         raise ValueError("task_outcomes must be non-empty")

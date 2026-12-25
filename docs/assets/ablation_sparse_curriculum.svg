@@ -2,8 +2,8 @@
 <style>text { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }.title { font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', sans-serif; font-size: 14.5px; font-weight: 600; fill: #141413; letter-spacing: -0.01em; }.sub { font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', sans-serif; font-size: 11px; fill: #6F6A60; }.ax { font-size: 10px; fill: #6F6A60; }.leg { font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', sans-serif; font-size: 10.5px; fill: #141413; }.lbl { font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', sans-serif; font-size: 11.5px; font-weight: 500; fill: #141413; }.grid { stroke: #DDD6C9; stroke-width: 1; stroke-dasharray: 2 4; }.axis { stroke: #B8B0A2; stroke-width: 1.2; }</style>
 <rect x="0.5" y="0.5" width="879" height="343" rx="6" fill="#F5F2EB" stroke="#DDD6C9"/>
 <line x1="440.0" x2="440.0" y1="22" y2="322" stroke="#DDD6C9" stroke-width="1"/>
-<text x="26" y="34" class="title">keyset_paging held-out pass@1 (Qwen-7B)</text>
-<text x="26" y="51" class="sub">Sub-test shaping stays at 0%; binary G=16 curriculum reaches 70%</text>
+<text x="26" y="34" class="title">keyset_paging eval pass@1 (Qwen-7B)</text>
+<text x="26" y="51" class="sub">One run each; 7 of 10 G=16 eval tasks also in training</text>
 <line x1="58.0" x2="412.0" y1="270.0" y2="270.0" class="axis"/>
 <text x="49.0" y="273.5" text-anchor="end" class="ax">0%</text>
 <line x1="58.0" x2="412.0" y1="220.0" y2="220.0" class="grid"/>
@@ -42,8 +42,8 @@
 <text x="241.0" y="308.0" class="leg">Binary G=8 all-5 (2.5%)</text>
 <line x1="26.0" x2="38.0" y1="320.5" y2="320.5" stroke="#C6462B" stroke-width="2" stroke-dasharray="3 2"/>
 <text x="43.0" y="324.0" class="leg">Sub-test G=8 (0%)</text>
-<text x="466" y="34" class="title">All-5 held-out accuracy (50 tasks x 4)</text>
-<text x="466" y="51" class="sub">Sub-test shaping trails binary by 9.5 pp; G=16 reaches 68.0% pass@4</text>
+<text x="466" y="34" class="title">All-5 eval accuracy (50 tasks x 4)</text>
+<text x="466" y="51" class="sub">Eval tasks also in training: 41 of 50 (G=8), 14 of 50 (G=16)</text>
 <line x1="498.0" x2="852.0" y1="270.0" y2="270.0" class="axis"/>
 <text x="489.0" y="273.5" text-anchor="end" class="ax">0%</text>
 <line x1="498.0" x2="852.0" y1="220.0" y2="220.0" class="grid"/>

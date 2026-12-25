@@ -2,18 +2,39 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
 from loop.bench_sandboxes import benchmark_sandbox_backend
 from loop.envs.generator import FAMILIES, generate_split
 from loop.envs.grader import grade_workspace, run_self_check
 from loop.envs.sandbox import LocalSubprocessSandbox
 from loop.rollout.protocol import TrajectoryBuilder, apply_tool_call, parse_tool_call
+from loop.types import TaskSpec
 
 
-def test_disjoint_train_eval_splits() -> None:
+def _visible_problem(task: TaskSpec) -> str:
+    """Everything the model sees, ignoring seed and task id."""
+    return json.dumps([task.prompt, task.repo_files], sort_keys=True)
+
+
+def test_train_eval_seeds_and_ids_are_disjoint() -> None:
     train = generate_split("train", 15)
     ev = generate_split("eval", 15)
     assert {t.seed for t in train}.isdisjoint({t.seed for t in ev})
     assert {t.task_id for t in train}.isdisjoint({t.task_id for t in ev})
+
+
+@pytest.mark.xfail(
+    strict=True,
+    raises=AssertionError,
+    reason="Known: generators produce only 50 distinct problems, so eval repeats train tasks. "
+    "Needs new eval task types, not just more seeds.",
+)
+def test_eval_problems_do_not_appear_in_train() -> None:
+    # Sizes match the published 5-family runs (20 steps x 5 tasks, 50 eval tasks).
+    train = {_visible_problem(t) for t in generate_split("train", 100)}
+    repeated = [t.task_id for t in generate_split("eval", 50) if _visible_problem(t) in train]
+    assert not repeated, f"{len(repeated)} of 50 eval tasks also appear in train"
 
 
 def test_all_families_pass_self_check_and_block_reward_hacking() -> None:
